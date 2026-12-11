@@ -22,9 +22,15 @@ const analysisQueue = new Queue(QUEUE_NAME, {
 });
 
 const enqueueAnalysis = async (jobPayload) => {
-  const job = await analysisQueue.add('run-audit', jobPayload, {
-    jobId: jobPayload.analysisId.toString(),
-  });
+  if (redis.status !== 'ready') {
+    throw new Error(`Redis not ready (status=${redis.status})`);
+  }
+  const job = await Promise.race([
+    analysisQueue.add('run-audit', jobPayload, {
+      jobId: jobPayload.analysisId.toString(),
+    }),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('BullMQ enqueue timed out')), 2000))
+  ]);
   console.log(`[BullMQ] Enqueued analysis job ${job.id} for analysis ${jobPayload.analysisId}`);
   return job;
 };

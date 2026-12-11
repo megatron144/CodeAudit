@@ -21,4 +21,17 @@ const reviewHistorySchema = new mongoose.Schema({
   timestamp: { type: Date, default: Date.now },
 });
 
-module.exports = mongoose.model('ReviewHistory', reviewHistorySchema);
+const withMemoryFallback = require('../utils/withMemoryFallback');
+
+const ReviewHistoryModel = mongoose.model('ReviewHistory', reviewHistorySchema);
+
+module.exports = withMemoryFallback(ReviewHistoryModel, {
+  getDefaults: () => ({
+    branch: 'main',
+    criticalCount: 0,
+    warningCount: 0,
+    noticeCount: 0,
+    sandboxStatus: 'pass',
+    timestamp: new Date().toISOString(),
+  }),
+});

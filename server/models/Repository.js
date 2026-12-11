@@ -72,4 +72,24 @@ repositorySchema.pre('save', function (next) {
 
 repositorySchema.index({ fullName: 1 }, { unique: true });
 
-module.exports = mongoose.model('Repository', repositorySchema);
+const withMemoryFallback = require('../utils/withMemoryFallback');
+
+const RepositoryModel = mongoose.model('Repository', repositorySchema);
+
+module.exports = withMemoryFallback(RepositoryModel, {
+  getDefaults: () => ({
+    defaultBranch: 'main',
+    lastAnalyzedCommit: null,
+    lastScore: null,
+    isPrivate: false,
+    description: '',
+    stars: 0,
+    forks: 0,
+    totalAnalyses: 0,
+  }),
+  beforeSave: (doc) => {
+    if (!doc.fullName && doc.owner && doc.name) {
+      doc.fullName = `${doc.owner}/${doc.name}`;
+    }
+  },
+});

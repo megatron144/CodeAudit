@@ -70,4 +70,38 @@ const analysisSchema = new mongoose.Schema({
   updatedAt: { type: Date, default: Date.now }
 });
 
-module.exports = mongoose.model('Analysis', analysisSchema);
+const withMemoryFallback = require('../utils/withMemoryFallback');
+
+const AnalysisModel = mongoose.model('Analysis', analysisSchema);
+
+module.exports = withMemoryFallback(AnalysisModel, {
+  getDefaults: () => ({
+    branch: 'main',
+    author: 'developer',
+    prNumber: null,
+    prTitle: 'Manual audit run',
+    targetBranch: 'main',
+    status: 'queued',
+    score: null,
+    scoreDelta: 0,
+    diff: '',
+    diffHash: '',
+    filesChanged: [],
+    findings: [],
+    summary: '',
+    cweChecklist: [],
+    sandboxOutput: {
+      stdout: '',
+      stderr: '',
+      exitCode: 0,
+      durationMs: 0,
+      logs: [],
+    },
+    stageDurations: {
+      webhookMs: 120,
+      sandboxMs: 42,
+      astMs: 85,
+      llmMs: 310,
+    },
+  }),
+});

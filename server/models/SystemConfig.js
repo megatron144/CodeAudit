@@ -25,4 +25,24 @@ const systemConfigSchema = new mongoose.Schema({
   },
 });
 
-module.exports = mongoose.model('SystemConfig', systemConfigSchema);
+const withMemoryFallback = require('../utils/withMemoryFallback');
+
+const SystemConfigModel = mongoose.model('SystemConfig', systemConfigSchema);
+
+module.exports = withMemoryFallback(SystemConfigModel, {
+  getDefaults: () => ({
+    key: 'global_config',
+    executionPolicy: {
+      sandboxTimeoutSeconds: 30,
+      memoryLimitMb: 512,
+      cpuQuota: 1.0,
+      enforceNetworkNone: true,
+      readOnlyFilesystem: false,
+    },
+    llmEngine: {
+      provider: 'Gemini 1.5 Flash',
+      temperature: 0.1,
+      cacheDiffHash: true,
+    },
+  }),
+});
