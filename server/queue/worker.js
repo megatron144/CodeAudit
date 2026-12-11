@@ -8,6 +8,7 @@ const ReviewHistory = require('../models/ReviewHistory');
 const githubService = require('../services/githubService');
 const sandboxRunner = require('../sandbox/sandboxRunner');
 const llmService = require('../services/llmService');
+const vanguardService = require('../services/vanguardService');
 const { QUEUE_NAME } = require('./analysisQueue');
 
 // Connect Database in worker process
@@ -81,7 +82,19 @@ const worker = new Worker(
       analysis.status = 'awaiting_llm';
       await analysis.save();
 
-      const review = await llmService.analyzeReview(diff, sandboxResult, { repoName: `${owner}/${repoName}` });
+      let review = null;
+      try {
+        review = await vanguardService.runScan({
+          diff,
+          repoUrl: `https://github.com/${owner}/${repoName}`,
+          filename: filesToTest[0] || 'pr.diff'
+        });
+      } catch (vgErr) {
+        console.warn(`[Vanguard-CI] Fallback to local llmService: ${vgErr.message}`);
+      }
+      if (!review) {
+        review = await llmService.analyzeReview(diff, sandboxResult, { repoName: `${owner}/${repoName}` });
+      }
 
       // Stage 5: Store results
       analysis.status = 'completed';

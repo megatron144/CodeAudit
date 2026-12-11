@@ -9,6 +9,7 @@ const { enqueueAnalysis } = require('../queue/analysisQueue');
 const githubService = require('../services/githubService');
 const sandboxRunner = require('../sandbox/sandboxRunner');
 const llmService = require('../services/llmService');
+const vanguardService = require('../services/vanguardService');
 
 // Trigger Analysis on a Commit or Pull Request
 router.post('/trigger', analysisRateLimiter, async (req, res) => {
@@ -108,9 +109,21 @@ router.post('/trigger', analysisRateLimiter, async (req, res) => {
           analysis.status = 'awaiting_llm';
           await analysis.save();
 
-          const review = await llmService.analyzeReview(analysis.diff, sandboxResult, {
-            repoName: analysis.repoName,
-          });
+          let review = null;
+          try {
+            review = await vanguardService.runScan({
+              diff: analysis.diff,
+              repoUrl: repo.htmlUrl || `https://github.com/${repo.owner}/${repo.name}`,
+              filename: filesChanged[0]?.filename || 'pr.diff'
+            });
+          } catch (vgErr) {
+            console.warn(`[Vanguard-CI] Fallback to local llmService: ${vgErr.message}`);
+          }
+          if (!review) {
+            review = await llmService.analyzeReview(analysis.diff, sandboxResult, {
+              repoName: analysis.repoName,
+            });
+          }
 
           analysis.status = 'completed';
           analysis.score = review.score;
