@@ -227,6 +227,7 @@ export const RepoChatbot = ({
   const [messages, setMessages] = useState([]);
 
   const threadRef = useRef(null);
+  const textareaRef = useRef(null);
   const resizeRef = useRef({ isResizing: false, startX: 0, startY: 0, startWidth: 0, startHeight: 0 });
   const timeoutRef = useRef(null);
   const lastQueryRef = useRef('');
@@ -260,6 +261,13 @@ export const RepoChatbot = ({
       threadRef.current.scrollTop = threadRef.current.scrollHeight;
     }
   }, [messages, streaming]);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+  }, [input, minimized, closed]);
 
   // Socket listener with error and timeout handling
   useEffect(() => {
@@ -557,6 +565,15 @@ export const RepoChatbot = ({
     setMentionQuery(null);
   };
 
+  const handleInputKeyDown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      if (input.trim() && !streaming) {
+        handleSend(null, false);
+      }
+    }
+  };
+
   const filteredMentions = fileList
     .filter((f) => (mentionQuery ? f.toLowerCase().includes(mentionQuery.toLowerCase()) : true))
     .slice(0, 5);
@@ -600,7 +617,7 @@ export const RepoChatbot = ({
               {msg.role === 'user' ? (
                 /* User Message: Right-Aligned, Blue Bubble */
                 <div className="flex items-start justify-end gap-2 max-w-[85%] self-end">
-                  <div className="px-4 py-2.5 rounded-2xl rounded-tr-sm bg-[#2563eb] text-white font-sans text-sm leading-relaxed shadow-sm">
+                  <div className="px-4 py-2.5 rounded-2xl rounded-tr-sm bg-[#2563eb] text-white font-sans text-sm leading-relaxed shadow-sm whitespace-pre-wrap">
                     {msg.content}
                   </div>
                 </div>
@@ -757,7 +774,7 @@ export const RepoChatbot = ({
                   setInput((prev) => `${prev} @${droppedText} `);
                 }
               }}
-              className="flex items-center gap-2 bg-[#111118] border border-[#1E1E2A] rounded-xl px-3.5 py-2.5 focus-within:border-[#2563eb]/60 transition-colors w-full shadow-inner"
+              className="flex items-end gap-2 bg-[#111118] border border-[#1E1E2A] rounded-xl px-3.5 py-2.5 focus-within:border-[#2563eb]/60 transition-colors w-full shadow-inner"
             >
               {/* Tree Trigger */}
               <button
@@ -778,12 +795,14 @@ export const RepoChatbot = ({
               </button>
 
               {/* Main Input Field */}
-              <input
-                type="text"
+              <textarea
+                ref={textareaRef}
+                rows={1}
                 value={input}
                 onChange={handleInputChange}
-                placeholder="Ask anything about this repo's code or structure (use @ to tag a file)..."
-                className="flex-1 min-w-0 bg-transparent text-sm text-[#EDEDF0] placeholder:text-[#5F5F70] font-sans focus:outline-none"
+                onKeyDown={handleInputKeyDown}
+                placeholder="Ask anything about this repo's code or structure (Enter to send, Shift+Enter for new line, @ to tag a file)..."
+                className="flex-1 min-w-0 bg-transparent text-sm text-[#EDEDF0] placeholder:text-[#5F5F70] font-sans focus:outline-none resize-none max-h-36 overflow-y-auto leading-relaxed py-0.5"
               />
 
               {/* Primary Send Action */}
@@ -873,7 +892,7 @@ export const RepoChatbot = ({
                 {msg.role === 'user' ? (
                   /* User Message: Right-Aligned, Blue Bubble */
                   <div className="flex items-start justify-end gap-2 max-w-[85%] self-end">
-                    <div className="px-3.5 py-2 rounded-2xl rounded-tr-sm bg-[#2563eb] text-white font-sans text-xs leading-relaxed shadow-sm">
+                    <div className="px-3.5 py-2 rounded-2xl rounded-tr-sm bg-[#2563eb] text-white font-sans text-xs leading-relaxed shadow-sm whitespace-pre-wrap">
                       {msg.content}
                     </div>
                   </div>
@@ -1029,7 +1048,7 @@ export const RepoChatbot = ({
                   setInput((prev) => `${prev} @${droppedText} `);
                 }
               }}
-              className="flex items-center gap-1.5 bg-[#161622] border border-[#1E1E2A] rounded-lg px-2.5 py-1.5 focus-within:border-[#2563eb]/60 transition-colors"
+              className="flex items-end gap-1.5 bg-[#161622] border border-[#1E1E2A] rounded-lg px-2.5 py-1.5 focus-within:border-[#2563eb]/60 transition-colors"
             >
               {/* Unobtrusive Tree Trigger */}
               <button
@@ -1050,12 +1069,14 @@ export const RepoChatbot = ({
               </button>
 
               {/* Main Input Field */}
-              <input
-                type="text"
+              <textarea
+                ref={textareaRef}
+                rows={1}
                 value={input}
                 onChange={handleInputChange}
-                placeholder="Ask about this repo's structure, code, or entrypoint..."
-                className="flex-1 min-w-0 bg-transparent text-xs text-[#EDEDF0] placeholder:text-[#5F5F70] font-sans focus:outline-none"
+                onKeyDown={handleInputKeyDown}
+                placeholder="Ask about this repo (Enter to send, Shift+Enter for new line)..."
+                className="flex-1 min-w-0 bg-transparent text-xs text-[#EDEDF0] placeholder:text-[#5F5F70] font-sans focus:outline-none resize-none max-h-32 overflow-y-auto leading-relaxed py-0.5"
               />
 
               {/* Primary Send Action */}
