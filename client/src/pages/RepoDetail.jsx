@@ -1,13 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { Header } from '../components/Header';
 import { RepoChatbot } from '../components/RepoChatbot';
 
 export const RepoDetail = () => {
   const { id } = useParams();
+  const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState(null);
 
   const fetchDetail = async () => {
     try {
@@ -23,6 +26,24 @@ export const RepoDetail = () => {
   useEffect(() => {
     fetchDetail();
   }, [id]);
+
+  const handleRunSecurityScan = async () => {
+    if (!data?.repo?._id || scanning) return;
+    setScanning(true);
+    setScanError(null);
+    try {
+      const res = await axios.post('/api/analysis/trigger', {
+        repoId: data.repo._id,
+        scanScope: 'repo',
+      });
+      if (res.data?.analysisId) {
+        navigate(`/analysis/${res.data.analysisId}`);
+      }
+    } catch (err) {
+      setScanError(err.response?.data?.message || err.message || 'Failed to start security scan');
+      setScanning(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -53,6 +74,25 @@ export const RepoDetail = () => {
             <h1 className="font-semibold text-sm text-[#EDEDF0] truncate">
               {repo?.name}
             </h1>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            {scanError && (
+              <span className="text-xs text-red-400 truncate max-w-[220px]" title={scanError}>
+                {scanError}
+              </span>
+            )}
+            <button
+              onClick={handleRunSecurityScan}
+              disabled={scanning || !repo?._id}
+              id="run-security-scan-btn"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] text-white font-sans text-xs font-medium transition-colors disabled:opacity-50 shadow-sm"
+            >
+              <span className={`material-symbols-outlined text-[15px] ${scanning ? 'animate-spin' : ''}`}>
+                {scanning ? 'progress_activity' : 'shield'}
+              </span>
+              <span>{scanning ? 'Starting Scan...' : 'Run Security Scan'}</span>
+            </button>
           </div>
         </div>
 

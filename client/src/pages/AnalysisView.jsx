@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { Header } from '../components/Header';
 import { StatusStepper } from '../components/StatusStepper';
@@ -10,6 +10,7 @@ import { useSocket } from '../context/SocketContext';
 
 export const AnalysisView = () => {
   const { id } = useParams();
+  const navigate = useNavigate();
   const { socket } = useSocket();
 
   const [analysis, setAnalysis] = useState(null);
@@ -31,6 +32,15 @@ export const AnalysisView = () => {
   useEffect(() => {
     fetchAnalysis();
   }, [id]);
+
+  // Poll while scan is running (covers direct fallback pipeline when BullMQ/Socket.io events aren't emitted)
+  useEffect(() => {
+    if (!analysis?._id || analysis.status === 'completed' || analysis.status === 'failed') return;
+    const timer = setInterval(() => {
+      fetchAnalysis();
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [analysis?._id, analysis?.status]);
 
   // Socket.io Real-Time Room & Event Listener
   useEffect(() => {
@@ -64,18 +74,25 @@ export const AnalysisView = () => {
     if (!analysis?.repoId) return;
     setRerunning(true);
     try {
-      await axios.post('/api/analysis/trigger', {
+      const isFullRepoScan = analysis.prTitle === 'Repository Security Scan';
+      const res = await axios.post('/api/analysis/trigger', {
         repoId: analysis.repoId,
-        commitHash: analysis.commitHash,
+        commitHash: isFullRepoScan ? undefined : analysis.commitHash,
         branch: analysis.branch,
         prNumber: analysis.prNumber,
         prTitle: analysis.prTitle,
+        scanScope: isFullRepoScan ? 'repo' : 'diff',
       });
-      setTimeout(() => {
-        fetchAnalysis();
-        setRerunning(false);
-      }, 1200);
+      if (res.data?.analysisId && res.data.analysisId !== analysis._id) {
+        navigate(`/analysis/${res.data.analysisId}`);
+      } else {
+        setTimeout(() => {
+          fetchAnalysis();
+        }, 1000);
+      }
     } catch (err) {
+      console.error(err);
+    } finally {
       setRerunning(false);
     }
   };
@@ -252,6 +269,114 @@ export const AnalysisView = () => {
                 logs={analysis.sandboxOutput?.logs || []}
                 isRunning={analysis.status === 'sandbox_running'}
               />
+            </div>
+
+            {analysis.summary && (
+              <div className="p-4 rounded-xl border border-[#1E1E2A] bg-[#111118] flex items-start gap-3">
+                <span className="material-symbols-outlined text-[18px] text-blue-400 mt-0.5 shrink-0">
+                  verified_user
+                </span>
+                <div className="text-xs text-[#EDEDF0] leading-relaxed">
+                  {analysis.summary}
+                </div>
+              </div>
+            )}
+
+            {/* Security Findings List */}
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-[#EDEDF0]">
+                  Security Findings
+                </h3>
+                <span className="text-xs text-[#888896]">
+                  {analysis.findings?.length || 0} detected
+                </span>
+              </div>
+
+              {!analysis.findings || analysis.findings.length === 0 ? (
+                <div className="p-6 rounded-xl border border-[#1E1E2A] bg-[#111118] text-center text-xs text-[#888896]">
+                  {analysis.status === 'completed'
+                    ? 'No vulnerabilities or policy violations detected.'
+                    : 'Security scan in progress — findings will appear here once completed.'}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {analysis.findings.map((f, idx) => {
+                    const findingKey = f._id || f.id || idx;
+                    const sevStyle =
+                      f.severity === 'critical'
+                        ? 'bg-red-500/10 text-red-400 border-red-500/20'
+                        : f.severity === 'warning'
+                        ? 'bg-amber-500/10 text-amber-300 border-amber-500/20'
+                        : 'bg-[#1E1E2A] text-[#888896] border-[#2A2A38]';
+
+                    return (
+                      <div
+                        key={findingKey}
+                        className="p-4 rounded-xl border border-[#1E1E2A] bg-[#111118] flex flex-col gap-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <span className={`px-2 py-0.5 rounded-md border text-[11px] font-medium uppercase ${sevStyle}`}>
+                              {f.severity || 'notice'}
+                            </span>
+                            {f.rule && (
+                              <span className="px-2 py-0.5 rounded-md bg-[#0A0A0F] border border-[#1E1E2A] font-mono text-[11px] text-blue-400">
+                                {f.rule}
+                              </span>
+                            )}
+                            <span className="text-sm font-medium text-[#EDEDF0] truncate">
+                              {f.title}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0 text-xs">
+                            {f.file && (
+                              <span className="font-mono text-[11px] text-[#888896]">
+                                {f.file}{f.line ? `:${f.line}` : ''}
+                              </span>
+                            )}
+                            {f.status && f.status !== 'open' && (
+                              <span className="px-2 py-0.5 rounded bg-[#1E1E2A] text-[11px] text-[#888896] capitalize">
+                                {f.status}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {f.finding && (
+                          <p className="text-xs text-[#888896] leading-relaxed">
+                            {f.finding}
+                          </p>
+                        )}
+
+                        {f.suggestedPatch && (
+                          <pre className="p-3 rounded-lg bg-[#0A0A0F] border border-[#1E1E2A] overflow-x-auto font-mono text-[11px] text-[#EDEDF0] leading-relaxed">
+                            <code>{f.suggestedPatch}</code>
+                          </pre>
+                        )}
+
+                        {(!f.status || f.status === 'open') && (
+                          <div className="flex items-center gap-2 pt-1">
+                            <button
+                              onClick={() => handleApplyPatch(f._id || f.id)}
+                              className="px-2.5 py-1 rounded-lg bg-[#2563eb]/15 hover:bg-[#2563eb]/25 border border-[#2563eb]/30 text-blue-400 text-xs font-medium transition-colors"
+                            >
+                              Apply patch
+                            </button>
+                            <button
+                              onClick={() => handleDismissFinding(f._id || f.id)}
+                              className="px-2.5 py-1 rounded-lg bg-[#0A0A0F] hover:bg-[#1E1E2A] border border-[#1E1E2A] text-[#888896] text-xs transition-colors"
+                            >
+                              Dismiss
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </main>
