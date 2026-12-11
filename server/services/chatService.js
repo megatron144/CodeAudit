@@ -12,15 +12,10 @@ class ChatService {
     this.SESSION_TTL = 86400; // 24 hours
     // Supported production Gemini models with auto-fallback
     this.models = [
-      'gemini-2.5-flash',
-      'gemini-2.0-flash',
-      'gemini-1.5-flash',
-      'gemini-1.5-pro',
-      'gemini-3.5-flash-lite',
-      'gemini-3.5-flash',
+      'gemini-4-hydrogen',
       'gemini-3.6-flash',
-      'gemini-3.7-flash',
-      'gemini-3.8-flash',
+      'gemini-3.5-flash',
+      'gemini-3.5-flash-lite',
     ];
   }
 
@@ -29,20 +24,16 @@ class ChatService {
   }
 
   /**
-   * Intelligently selects candidate Gemini models based on question complexity:
-   * - Simple / Retrieval / Folder code queries:
-   *     Routes to fast, low-latency Flash models (gemini-1.5-flash, gemini-2.5-flash).
-   * - Complex / Deep Audit / Architecture queries:
-   *     Routes to high-reasoning Pro models (gemini-1.5-pro).
+   * Selects candidate Gemini models based on question complexity,
+   * prioritizing active, low-latency Gemini 3.5+ models.
    */
   resolveModelsForQuery(query = '', mode = 'detailed') {
     if (process.env.GEMINI_MODEL) {
       return [
         process.env.GEMINI_MODEL,
-        'gemini-1.5-pro',
-        'gemini-2.5-flash',
-        'gemini-2.0-flash',
-        'gemini-1.5-flash',
+        'gemini-3.5-flash',
+        'gemini-3.5-flash-lite',
+        'gemini-3.6-flash',
       ];
     }
 
@@ -71,41 +62,28 @@ class ChatService {
     const isComplex = complexIndicators.some((kw) => q.includes(kw));
     const isSimple = simpleIndicators.some((kw) => q.includes(kw)) || (q.length < 35 && !isComplex);
 
-    if (isSimple && !isComplex) {
-      console.log(`[ChatService] [ROUTING] Query classified as SIMPLE/RETRIEVAL -> Prioritizing Flash models.`);
+    if ((isSimple && !isComplex) || mode === 'quick') {
+      console.log(`[ChatService] [ROUTING] Query classified as SIMPLE/RETRIEVAL -> Prioritizing Flash-Lite/Flash models.`);
       return [
-        'gemini-1.5-flash',
-        'gemini-2.5-flash',
-        'gemini-2.0-flash',
-        'gemini-1.5-pro',
+        'gemini-3.5-flash-lite',
+        'gemini-3.5-flash',
+        'gemini-3.6-flash',
       ];
     }
 
     if (isComplex) {
-      console.log(`[ChatService] [ROUTING] Query classified as COMPLEX/AUDIT -> Prioritizing Pro reasoning models.`);
+      console.log(`[ChatService] [ROUTING] Query classified as COMPLEX/AUDIT -> Prioritizing Gemini 3.6 Flash reasoning.`);
       return [
-        'gemini-1.5-pro',
-        'gemini-2.5-flash',
-        'gemini-2.0-flash',
-        'gemini-1.5-flash',
-      ];
-    }
-
-    // Default balanced selection
-    if (mode === 'quick') {
-      return [
-        'gemini-1.5-flash',
-        'gemini-2.5-flash',
-        'gemini-2.0-flash',
-        'gemini-1.5-pro',
+        'gemini-3.6-flash',
+        'gemini-4-hydrogen',
+        'gemini-3.5-flash-lite',
       ];
     }
 
     return [
-      'gemini-2.5-flash',
-      'gemini-1.5-pro',
-      'gemini-2.0-flash',
-      'gemini-1.5-flash',
+      'gemini-3.5-flash-lite',
+      'gemini-3.6-flash',
+      'gemini-3.5-flash',
     ];
   }
 
@@ -446,6 +424,7 @@ class ChatService {
     console.log(`[ChatService] [INTENT] Structure tree requested: ${isTreeRequested} (explicit: ${requestTree})`);
 
     let fullReply = '';
+    let usedModel = '';
     let promptTokens = 0;
     let completionTokens = 0;
     let totalTokens = 0;
@@ -525,12 +504,11 @@ Respond conversationally to the user's question:`;
       const candidateModels = this.resolveModelsForQuery(query, mode);
       console.log(`[ChatService] [ROUTING] Candidate models priority: ${candidateModels.join(' -> ')}`);
 
-      let usedModel = '';
-      // Try models in order with hard 30s timeout per call
+      // Try models in order with 12s timeout per call so fallback fits within client 35s timeout
       for (const modelName of candidateModels) {
         const tModel = Date.now();
         try {
-          console.log(`[ChatService] [LLM CALL] Attempting model "${modelName}" with 30s hard timeout...`);
+          console.log(`[ChatService] [LLM CALL] Attempting model "${modelName}" with 12s timeout...`);
           const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
 
           let conversationContents = [
@@ -540,7 +518,7 @@ Respond conversationally to the user's question:`;
           const generationConfig = {
             temperature: mode === 'quick' ? 0.1 : 0.2,
           };
-          if (!modelName.includes('lite')) {
+          if (!modelName.includes('lite') && !modelName.startsWith('gemini-4')) {
             generationConfig.thinkingConfig = { thinkingBudget: 0 };
           }
 
@@ -553,7 +531,7 @@ Respond conversationally to the user's question:`;
                 tools,
                 generationConfig,
               },
-              { timeout: 30000 }
+              { timeout: 12000 }
             );
 
             const candidate = res.data.candidates?.[0];
@@ -578,7 +556,7 @@ Respond conversationally to the user's question:`;
                 // Add model's turn (with functionCall) and function response
                 conversationContents.push(candidateContent);
                 conversationContents.push({
-                  role: 'function',
+                  role: 'user',
                   parts: [
                     {
                       functionResponse: {
