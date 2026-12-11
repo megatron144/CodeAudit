@@ -14,7 +14,7 @@ const vanguardService = require('../services/vanguardService');
 // Trigger Analysis on a Commit or Pull Request
 router.post('/trigger', analysisRateLimiter, async (req, res) => {
   try {
-    const { repoId, commitHash, branch, prNumber, prTitle, author } = req.body;
+    const { repoId, commitHash, branch, prNumber, prTitle, author, scanScope } = req.body;
 
     let repo = null;
     if (repoId) {
@@ -37,16 +37,20 @@ router.post('/trigger', analysisRateLimiter, async (req, res) => {
 
     const targetBranch = branch || repo.defaultBranch || 'main';
 
-    // Fetch the actual GitHub diff for the commit or PR
+    const isFullRepoScan = scanScope === 'repo' && !prNumber && !commitHash;
+
+    // Fetch the actual GitHub diff for the commit or PR (skip diff fetch for full-repo security scan)
     let diff = '';
-    try {
-      if (prNumber) {
-        diff = await githubService.getPullRequestDiff(repo.owner, repo.name, prNumber);
-      } else {
-        diff = await githubService.getCommitDiff(repo.owner, repo.name, targetCommit);
+    if (!isFullRepoScan) {
+      try {
+        if (prNumber) {
+          diff = await githubService.getPullRequestDiff(repo.owner, repo.name, prNumber);
+        } else {
+          diff = await githubService.getCommitDiff(repo.owner, repo.name, targetCommit);
+        }
+      } catch (diffErr) {
+        console.warn(`[Analysis Trigger] Diff fetch notice: ${diffErr.message}`);
       }
-    } catch (diffErr) {
-      console.warn(`[Analysis Trigger] Diff fetch notice: ${diffErr.message}`);
     }
 
     // Parse changed files from the real git diff
@@ -67,7 +71,7 @@ router.post('/trigger', analysisRateLimiter, async (req, res) => {
       branch: targetBranch,
       author: author || 'Contributor',
       prNumber: prNumber || null,
-      prTitle: prTitle || (prNumber ? `Pull Request #${prNumber}` : `Commit ${targetCommit.substring(0, 7)}`),
+      prTitle: prTitle || (isFullRepoScan ? 'Repository Security Scan' : prNumber ? `Pull Request #${prNumber}` : `Commit ${targetCommit.substring(0, 7)}`),
       targetBranch: repo.defaultBranch || 'main',
       status: 'queued',
       diff: diff || '',
@@ -84,6 +88,7 @@ router.post('/trigger', analysisRateLimiter, async (req, res) => {
         repoName: repo.name,
         commitHash: targetCommit,
         branch: targetBranch,
+        scanScope: isFullRepoScan ? 'repo' : 'diff',
       });
     } catch (queueErr) {
       console.warn(`[BullMQ Notice]: ${queueErr.message}. Executing direct analysis pipeline.`);
@@ -112,8 +117,8 @@ router.post('/trigger', analysisRateLimiter, async (req, res) => {
           let review = null;
           try {
             review = await vanguardService.runScan({
-              diff: analysis.diff,
-              repoUrl: repo.htmlUrl || `https://github.com/${repo.owner}/${repo.name}`,
+              diff: isFullRepoScan ? '' : analysis.diff,
+              repoUrl: repo.repoUrl || repo.htmlUrl || `https://github.com/${repo.owner}/${repo.name}`,
               filename: filesChanged[0]?.filename || 'pr.diff'
             });
           } catch (vgErr) {

@@ -33,7 +33,7 @@ const notifyStatus = (analysisId, stage, data = {}) => {
 const worker = new Worker(
   QUEUE_NAME,
   async (job) => {
-    const { analysisId, repoId, owner, repoName, commitHash, userToken, branch } = job.data;
+    const { analysisId, repoId, owner, repoName, commitHash, userToken, branch, scanScope } = job.data;
     console.log(`[Worker] Processing analysis job ${job.id} for ${owner}/${repoName}@${commitHash}`);
 
     const analysis = await Analysis.findById(analysisId);
@@ -45,7 +45,7 @@ const worker = new Worker(
       // Stage 1: Ingest / Fetch Diff
       notifyStatus(analysisId, 'queued', { label: 'Webhook & Diff ingested', step: 1 });
       let diff = analysis.diff;
-      if (!diff) {
+      if (!diff && scanScope !== 'repo') {
         diff = await githubService.getCommitDiff(owner, repoName, commitHash, userToken);
         analysis.diff = diff;
         await analysis.save();
@@ -85,7 +85,7 @@ const worker = new Worker(
       let review = null;
       try {
         review = await vanguardService.runScan({
-          diff,
+          diff: scanScope === 'repo' ? '' : diff,
           repoUrl: `https://github.com/${owner}/${repoName}`,
           filename: filesToTest[0] || 'pr.diff'
         });
